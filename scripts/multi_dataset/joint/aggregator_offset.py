@@ -48,9 +48,9 @@ def check(name, model, analysis, fit_agg_cls):
     shutil.rmtree(output_path, ignore_errors=True)
 
     # The seed fixes the two draws: the search raises an error if their figures of merit happen to be nearly equal.
-    result = af.Drawer(
-        path_prefix=path_prefix, name=name, total_draws=2, seed=1
-    ).fit(model=model, analysis=analysis)
+    result = af.Drawer(path_prefix=path_prefix, name=name, total_draws=2, seed=1).fit(
+        model=model, analysis=analysis
+    )
     fit = result.max_log_likelihood_fit
 
     ((fit_reloaded,),) = fit_agg_cls(
