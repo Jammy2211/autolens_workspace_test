@@ -228,7 +228,7 @@ print("JAX Time Taken per Likelihood:", (time.time() - start) / batch_size)
 
 np.testing.assert_allclose(
     np.array(result),
-    -3149.71110427,  # re-pinned 2026-12-12: MeasurementSet uv convention, v negated in every transform (PyAutoArray#736; was -3152.02922491)
+    -3147.327076,  # re-pinned 2026-12-27 after PyAutoArray 40400a62: a weak constraint on the difference between the levels of the two sources, which PyAutoArray#792 left free; was -3149.71110427
     rtol=1e-4,
     err_msg="interferometer/rectangular_dspl: JAX vmap likelihood mismatch",
 )
@@ -285,6 +285,13 @@ analysis_np = al.AnalysisInterferometer(
 )
 fit_np = analysis_np.fit_from(instance=instance)
 print("NumPy fit.log_likelihood:", float(fit_np.log_likelihood))
+# The evidence too: with two pixelized sources `log det(F + H)` can fail while `log_likelihood` is correct.
+np.testing.assert_allclose(
+    float(fit_np.figure_of_merit),
+    np.array(result)[0],
+    rtol=1e-4,
+    err_msg="interferometer/rectangular_dspl: NumPy evidence disagrees with the JAX vmap value",
+)
 
 analysis_jit = al.AnalysisInterferometer(
     dataset=dataset,
@@ -348,7 +355,7 @@ print("TransformerNUFFT vmap result:", result_nufft)
 
 np.testing.assert_allclose(
     np.array(result_nufft),
-    -3149.71110427,  # re-pinned 2026-12-12: MeasurementSet uv convention, v negated in every transform (PyAutoArray#736; was -3152.02922491)
+    -3147.327076,  # re-pinned 2026-12-27 after PyAutoArray 40400a62: a weak constraint on the difference between the levels of the two sources, which PyAutoArray#792 left free; was -3149.71110427
     rtol=1e-4,
     err_msg="interferometer/rectangular_dspl: TransformerNUFFT vmap likelihood disagrees with TransformerDFT",
 )
