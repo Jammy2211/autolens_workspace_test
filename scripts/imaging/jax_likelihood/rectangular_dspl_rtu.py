@@ -291,7 +291,8 @@ np.testing.assert_allclose(
     np.array(result),
     # re-pinned 2026-12-26 after PyAutoGalaxy#926 (the dataset is simulated with the default cosmology, now Planck18); was 738.218796
     # (pinned 2026-12-21, PyAutoArray#756: adaptive rectangular meshes zero the true guard ring)
-    738.103341,
+    # re-pinned 2026-12-27 after PyAutoArray 40400a62: a weak constraint on the difference between the levels of the two sources, which PyAutoArray#792 left free; was 738.103341
+    735.728703,
     rtol=1e-4,
     err_msg="rectangular_dspl: JAX vmap likelihood mismatch",
 )
@@ -312,6 +313,13 @@ analysis_np = al.AnalysisImaging(
 )
 fit_np = analysis_np.fit_from(instance=instance)
 print("NumPy fit.log_likelihood:", float(fit_np.log_likelihood))
+# The evidence too: with two pixelized sources `log det(F + H)` can fail while `log_likelihood` is correct.
+np.testing.assert_allclose(
+    float(fit_np.figure_of_merit),
+    np.array(result)[0],
+    rtol=1e-4,
+    err_msg="rectangular_dspl_rtu: NumPy evidence disagrees with the JAX vmap value",
+)
 
 analysis_jit = al.AnalysisImaging(
     dataset=dataset,
