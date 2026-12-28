@@ -318,7 +318,7 @@ print("JAX Time Taken per Likelihood:", (time.time() - start) / batch_size)
 
 np.testing.assert_allclose(
     np.array(result),
-    732.07116209,
+    735.17093230,  # re-pinned 2026-12-28 after PyAutoArray 3a6ada02: the value added to the curvature matrix diagonal of linear light is relative to it, not 1e-3; was 732.07116209
     rtol=1e-4,
     err_msg="delaunay_mge: JAX vmap likelihood mismatch",
 )

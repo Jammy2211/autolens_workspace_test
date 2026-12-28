@@ -228,7 +228,7 @@ print("JAX Time Taken per Likelihood:", (time.time() - start) / batch_size)
 
 np.testing.assert_allclose(
     np.array(result),
-    -3147.327076,  # re-pinned 2026-12-27 after PyAutoArray 40400a62: a weak constraint on the difference between the levels of the two sources, which PyAutoArray#792 left free; was -3149.71110427
+    -3146.91521614,  # re-pinned 2026-12-28 after PyAutoArray 3a6ada02: the value added to the curvature matrix diagonal of linear light is relative to it, not 1e-3; was -3147.327076
     rtol=1e-4,
     err_msg="interferometer/rectangular_dspl: JAX vmap likelihood mismatch",
 )
@@ -355,7 +355,7 @@ print("TransformerNUFFT vmap result:", result_nufft)
 
 np.testing.assert_allclose(
     np.array(result_nufft),
-    -3147.327076,  # re-pinned 2026-12-27 after PyAutoArray 40400a62: a weak constraint on the difference between the levels of the two sources, which PyAutoArray#792 left free; was -3149.71110427
+    -3146.91521614,  # re-pinned 2026-12-28 after PyAutoArray 3a6ada02: the value added to the curvature matrix diagonal of linear light is relative to it, not 1e-3; was -3147.327076
     rtol=1e-4,
     err_msg="interferometer/rectangular_dspl: TransformerNUFFT vmap likelihood disagrees with TransformerDFT",
 )
