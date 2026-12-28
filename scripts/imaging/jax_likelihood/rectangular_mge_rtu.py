@@ -309,7 +309,7 @@ np.testing.assert_allclose(
     # re-pinned 2026-12-21 after PyAutoArray#756 (adaptive rectangular meshes zero the true guard ring); was 695.52668287 (pinned 2026-11-09, PyAutoArray#682)
     701.82132400,
     rtol=1e-4,
-    err_msg="rectangular_mge: JAX vmap likelihood mismatch",
+    err_msg="rectangular_mge_rtu: JAX vmap likelihood mismatch",
 )
 
 
