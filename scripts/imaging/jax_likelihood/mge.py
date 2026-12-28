@@ -227,12 +227,12 @@ print("JAX Time Taken per Likelihood:", (time.time() - start) / batch_size)
 
 # re-pinned 2026-09-08: lp radial bins sub-size 1 retired (autolens_profiling#235,
 # #311). This script tests NumPy/JAX parity, not a converged likelihood:
-# over-sample ladder 1: -1126.147, 2: -1380.289, 4: -1522.342, 8: -1522.381 —
+# over-sample ladder (with 1e-3 on the curvature matrix diagonal) 1: -1126.147, 2: -1380.289, 4: -1522.342, 8: -1522.381 —
 # sub-size 2 is still ~9 % unconverged for this MGE; keep [2,2,2] for speed,
 # parity holds at every rung.
 np.testing.assert_allclose(
     np.array(result),
-    -1380.28863645,
+    -1313.94802346,  # re-pinned 2026-12-28 after PyAutoArray 3a6ada02: the value added to the curvature matrix diagonal of linear light is relative to it, not 1e-3; was -1380.28863645
     rtol=1e-4,
     err_msg="mge: JAX vmap likelihood mismatch",
 )

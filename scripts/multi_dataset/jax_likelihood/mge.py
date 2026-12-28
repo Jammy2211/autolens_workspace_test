@@ -188,7 +188,7 @@ print("JAX Time Taken using VMAP:", time.time() - start)
 print("JAX Time Taken per Likelihood:", (time.time() - start) / batch_size)
 
 # re-pinned 2026-09-08: lp radial bins sub-size 1 retired (autolens_profiling#235, #311)
-EXPECTED_VMAP_LOG_LIKELIHOOD = -29958.20809317439
+EXPECTED_VMAP_LOG_LIKELIHOOD = -29952.78131073  # re-pinned 2026-12-28 after PyAutoArray 3a6ada02: the value added to the curvature matrix diagonal of linear light is relative to it, not 1e-3; was -29958.20809317439
 
 np.testing.assert_allclose(
     np.array(result),
