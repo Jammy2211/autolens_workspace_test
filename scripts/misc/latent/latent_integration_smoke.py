@@ -430,7 +430,8 @@ model_2 = af.Collection(
 )
 assert model_2.total_free_parameters == 2, model_2.total_free_parameters
 
-search_2 = af.Drawer(name="stage_2_pix", total_draws=4)
+# Seeded so that the four draws, and so the maximum likelihood one, are the same on every machine and CI leg.
+search_2 = af.Drawer(name="stage_2_pix", total_draws=4, seed=1)
 
 result_2 = search_2.fit(
     model=model_2,

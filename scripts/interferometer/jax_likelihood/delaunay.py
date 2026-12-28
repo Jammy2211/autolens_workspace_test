@@ -210,7 +210,7 @@ fitness = Fitness(
     analysis=analysis,
     fom_is_log_likelihood=True,
     resample_figure_of_merit=-1.0e99,
-    batch_size=batch_size,
+    lh_batch_size=batch_size,
 )
 
 batch_size = fitness.batch_size

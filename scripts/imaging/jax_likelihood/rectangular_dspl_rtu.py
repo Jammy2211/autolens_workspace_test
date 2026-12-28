@@ -294,7 +294,7 @@ np.testing.assert_allclose(
     # re-pinned 2026-12-27 after PyAutoArray 40400a62: a weak constraint on the difference between the levels of the two sources, which PyAutoArray#792 left free; was 738.103341
     735.728703,
     rtol=1e-4,
-    err_msg="rectangular_dspl: JAX vmap likelihood mismatch",
+    err_msg="rectangular_dspl_rtu: JAX vmap likelihood mismatch",
 )
 
 

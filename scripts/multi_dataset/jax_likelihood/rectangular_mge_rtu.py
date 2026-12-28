@@ -209,7 +209,7 @@ np.testing.assert_allclose(
     np.array(result),
     EXPECTED_VMAP_LOG_LIKELIHOOD,
     rtol=1e-2,
-    err_msg="multi_dataset/rectangular_mge: JAX vmap likelihood gross mismatch",
+    err_msg="multi_dataset/rectangular_mge_rtu: JAX vmap likelihood gross mismatch",
 )
 
 
