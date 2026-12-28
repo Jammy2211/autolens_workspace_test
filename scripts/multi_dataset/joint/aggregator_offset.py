@@ -47,7 +47,8 @@ def check(name, model, analysis, fit_agg_cls):
     output_path = Path(conf.instance.output_path) / path_prefix / name
     shutil.rmtree(output_path, ignore_errors=True)
 
-    result = af.Drawer(path_prefix=path_prefix, name=name, total_draws=2).fit(
+    # The seed fixes the two draws: the search raises an error if their figures of merit happen to be nearly equal.
+    result = af.Drawer(path_prefix=path_prefix, name=name, total_draws=2, seed=1).fit(
         model=model, analysis=analysis
     )
     fit = result.max_log_likelihood_fit
