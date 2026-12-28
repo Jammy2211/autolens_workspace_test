@@ -214,7 +214,7 @@ fitness = Fitness(
     analysis=analysis,
     fom_is_log_likelihood=True,
     resample_figure_of_merit=-1.0e99,
-    batch_size=3,
+    lh_batch_size=3,
 )
 parameters = jnp.array(
     np.tile(model.physical_values_from_prior_medians, (fitness.batch_size, 1))
