@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   smoke:
-    uses: PyAutoLabs/PyAutoHeart/.github/workflows/smoke-tests.yml@claude/charming-brahmagupta-sqfv8o
+    uses: PyAutoLabs/PyAutoHeart/.github/workflows/smoke-tests.yml@main
     with:
       chain: "PyAutoNerves PyAutoFit PyAutoArray PyAutoGalaxy PyAutoLens"
     secrets: inherit
