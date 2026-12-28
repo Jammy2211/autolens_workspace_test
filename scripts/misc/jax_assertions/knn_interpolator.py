@@ -141,8 +141,15 @@ npt.assert_allclose(
 __Inversion Regularization (AdaptSplit)__
 
 Swap the regularization to ``AdaptSplit`` and re-run the inversion.
+
+The adapt image of the fixture is uniform, so every pixel would have the same signal and every regularization weight
+would be equal. An adapt image which varies is used instead.
 """
 mapper = copy.copy(knn_mapper_9_3x3)
+mapper.interpolator = copy.copy(mapper.interpolator)
+mapper.interpolator.adapt_data = aa.Array2D.no_mask(
+    values=np.linspace(0.1, 1.0, 9), shape_native=(3, 3), pixel_scales=0.1
+)
 mapper.regularization = regularization_adaptive_brightness_split
 
 inversion = aa.Inversion(
@@ -152,17 +159,17 @@ inversion = aa.Inversion(
 
 npt.assert_allclose(
     inversion.regularization_matrix[0:3, 0],
-    [22.47519068, -16.373819, 8.39424766],
+    [606.84793334, -194.15979825, -101.41437975],
     rtol=1.0e-4,
 )
 npt.assert_allclose(
     inversion.regularization_matrix[0:3, 1],
-    [-16.373819, 112.1402519, -13.56808248],
+    [-194.15979825, 738.43715149, -118.30029165],
     rtol=1.0e-4,
 )
 npt.assert_allclose(
     inversion.regularization_matrix[0:3, 2],
-    [8.39424766, -13.56808248, 26.10743213],
+    [-101.41437975, -118.30029165, 217.75988444],
     rtol=1.0e-4,
 )
 
