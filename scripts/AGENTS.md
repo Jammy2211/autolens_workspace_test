@@ -159,8 +159,9 @@ likelihoods of the same base name.
 | `imaging/jax_likelihood/mge.py` | Multi-Gaussian expansion |
 | `imaging/jax_likelihood/delaunay.py` | Delaunay pixelization |
 | `imaging/jax_likelihood/rectangular.py` | Rectangular pixelization |
-| `imaging/jax_likelihood/mge_group.py` | MGE with extra galaxies |
+| `imaging/jax_likelihood/mge_group.py` | MGE with five extra galaxies whose masses are anchored on those simulated by `imaging/simulator/group.py` |
 | `imaging/jax_likelihood/elliptical_multipole.py` | `PowerLaw` + `PowerLawMultipoleElliptical` with shared free macro parameters, both solver methods; `vmap`, `jit(fit_from)` and likelihood gradient |
+| `imaging/jax_likelihood/m200_halo.py` | Halo set by its mass: `NFWM200Sph` with a `Ludlow16` concentration (without and with a free `scatter_sigma`) against `NFWMCRLudlowSph` and `NFWMCRScatterLudlowSph`; likelihoods agree to 1e-8 with NumPy and with `vmap`, and so do the gradients |
 | `interferometer/jax_likelihood/mge.py` | MGE for interferometry |
 | `interferometer/jax_likelihood/rectangular.py` | Rectangular pixelization for interferometry |
 | `interferometer/jax_likelihood/lp.py` | Parametric Sersic source for interferometry |

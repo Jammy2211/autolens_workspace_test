@@ -70,3 +70,5 @@ misc/jax_assertions/critical_curves_zero_contour_jit_grad.py
 misc/jax_assertions/elliptical_multipole_jax.py
 misc/jax_assertions/elliptical_multipole_weighted.py
 imaging/jax_likelihood/elliptical_multipole.py
+# added 2026-12-29: a halo set by its mass (NFWM200Sph + Ludlow16) gives the likelihoods of the older NFWMCR* classes to 1e-8, NumPy and JAX; ~30-60s locally, no search, no dataset on disk.
+imaging/jax_likelihood/m200_halo.py

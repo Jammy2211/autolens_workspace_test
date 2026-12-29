@@ -53,7 +53,7 @@ __Dataset__
 
 Load and plot the galaxy dataset via .fits files.
 """
-dataset_path = path.join("dataset", "imaging", "jax_test")
+dataset_path = path.join("dataset", "imaging", "jax_test_group")
 
 """
 __Dataset Auto-Simulation__
@@ -62,7 +62,7 @@ If the dataset does not already exist on your system, it will be created by runn
 simulator script. This ensures that all example scripts can be run without manually simulating data first.
 """
 al.util.dataset.simulate_if_needed(
-    dataset_path, simulator="scripts/imaging/simulator/simple.py"
+    dataset_path, simulator="scripts/imaging/simulator/group.py"
 )
 
 dataset = al.Imaging.from_fits(
@@ -73,9 +73,17 @@ dataset = al.Imaging.from_fits(
 )
 
 """
-__Group Centres__
+__Group Members__
+
+The satellites which `simulator/group.py` simulated: its tracer lists them before the main lens and the source.
 """
-centre_list = [(0.0, 0.0), (0.0, 1.0), (0.0, 2.0), (0.0, 3.0), (0.0, 4.0)]
+tracer_truth = al.from_json(file_path=path.join(dataset_path, "tracer.json"))
+
+satellite_mass_list = [galaxy.mass for galaxy in tracer_truth.galaxies[:-2]]
+centre_list = [mass.centre for mass in satellite_mass_list]
+
+assert len(centre_list) >= 2
+assert all(mass.einstein_radius >= 0.1 for mass in satellite_mass_list)
 
 """
 __Mask__
@@ -115,7 +123,7 @@ The number of free parameters and therefore the dimensionality of non-linear par
 __Model Anchoring__
 
 Every prior below whose median matters is anchored on the corresponding truth in
-`scripts/imaging/simulator/simple.py`, and none of them is fixed — the free-parameter count, and
+`scripts/imaging/simulator/group.py`, and none of them is fixed — the free-parameter count, and
 therefore the vmap/jit shape this script tests, is unchanged.
 
 The reason is the positive-only solver. This script evaluates the likelihood at the model's prior
@@ -127,17 +135,17 @@ information at all and the mass-sensitivity assertion below cannot fire, however
 perturbation (audit 2026-08-06, autolens_workspace_test#253; recurrence after the dataset moved to
 100x100 @ 0.3", autolens_workspace_test#299).
 
-Anchored here, with the measured effect of each:
+Anchored here:
 
  - the main mass at einstein_radius=1.6 (#253),
  - the lens MGE `ell_comps` on the simulator's bulge and disk, and the source MGE `ell_comps` and
-   centre on the simulator's source, so the median model actually fits: chi-squared 562 on 556
-   pixels, against 5650 before,
- - the extra-galaxy masses near their truth of zero (`simple.py` simulates no group members).
+   centre on the simulator's source, so the median model actually fits,
+ - the mass of every satellite on its simulated Einstein radius (0.10"-0.25"), with a prior from half
+   to 1.5 times it.
 
-With all four anchored the median fit retains the source basis and a +5% mass perturbation moves the
-likelihood by ~29, monotonically across satellite einstein_radius ceilings 0.01"-0.15" (19-115).
-Un-anchor any one of them and the source block collapses back to zero.
+With these the median model has chi-squared 520 on 556 pixels and the source basis is retained, a +5%
+perturbation of every mass moves the likelihood by 32.6, and halving the mass of the satellites alone moves
+it by 129.4.
 """
 # Lens:
 
@@ -199,7 +207,7 @@ bulge = af.Model(
     profile_list=bulge_gaussian_list,
 )
 
-# The main mass is anchored near the `simulator/simple.py` truth (einstein_radius=1.6) with a
+# The main mass is anchored near the `simulator/group.py` truth (einstein_radius=1.6) with a
 # prior whose median is that truth. At the config-default prior median (einstein_radius=4.0) the
 # positive-only solver zeroes the source's solved intensities and the vmap literal below is
 # bit-identical for ANY source-plane mass structure (audit 2026-08-06, autolens_workspace_test#253)
@@ -266,7 +274,9 @@ source = af.Model(al.Galaxy, redshift=1.0, bulge=source_bulge)
 
 extra_galaxies_list = []
 
-for extra_galaxy_centre in centre_list:
+for satellite_mass in satellite_mass_list:
+    extra_galaxy_centre = satellite_mass.centre
+
     # Extra Galaxy Light
 
     total_gaussians = 10
@@ -294,14 +304,13 @@ for extra_galaxy_centre in centre_list:
 
     mass = af.Model(al.mp.IsothermalSph)
 
-    # `simulator/simple.py` contains no group members, so the truth for every extra-galaxy mass is
-    # zero. The prior is anchored near that truth for the same reason the main mass is anchored at
-    # its own truth above: at the old median (einstein_radius=0.25 each) the five satellites add
-    # ~1.25" of deflection, all of it on one side, which displaces the traced source plane centroid
-    # to (0.0, +0.57)" and makes the positive-only solver zero the whole source basis.
+    # Anchored on the satellite's simulated Einstein radius, for the same reason as the main mass.
 
     mass.centre = extra_galaxy_centre
-    mass.einstein_radius = af.UniformPrior(lower_limit=0.0, upper_limit=0.02)
+    mass.einstein_radius = af.UniformPrior(
+        lower_limit=0.5 * satellite_mass.einstein_radius,
+        upper_limit=1.5 * satellite_mass.einstein_radius,
+    )
 
     extra_galaxy = af.Model(
         al.Galaxy, redshift=0.5, bulge=extra_galaxy_bulge, mass=mass
@@ -385,7 +394,7 @@ print("JAX Time Taken per Likelihood:", (time.time() - start) / batch_size)
 
 np.testing.assert_allclose(
     np.array(result),
-    1185.535713,
+    1164.773243,
     rtol=1e-4,
     err_msg="mge_group: JAX vmap likelihood mismatch",
 )
@@ -400,8 +409,8 @@ every lens mass parameter moves this likelihood by less than the literal's rtol
 source-plane mass regression. This block pins mass sensitivity directly.
 
 The floor is 9.0, set by the 2026-08-06 audit as its measured response divided by five. On the
-model anchored above (see __Model Anchoring__) the measured response is 29.2 (median 1185.5357,
-perturbed 1156.3320), so the floor still clears by a factor of three. Do not raise the floor to
+model anchored above (see __Model Anchoring__) the measured response is 32.6 (median 1164.7732,
+perturbed 1132.1848), so the floor still clears by a factor of three. Do not raise the floor to
 the current response: it is the guard against the source basis being zeroed, not a pin on the
 response itself, and it must keep firing on any model whose source is retained at all.
 """
@@ -431,6 +440,31 @@ print(
     f"PASS: mass-sensitivity floor exceeded (|delta| = {abs(ll_perturbed - ll_median):.4f} > 9.0)."
 )
 
+"""
+The satellites have to matter on their own, which they do not if their simulated or modelled masses are
+negligible (autolens_workspace_test#299), so the same floor applies to halving their masses alone.
+"""
+satellite_indices = [
+    i
+    for i, name in enumerate(model.model_component_and_parameter_names)
+    if name.startswith("extra_galaxies.") and name.endswith("einstein_radius")
+]
+assert len(satellite_indices) == len(centre_list)
+
+parameters_satellites = np.array(model.physical_values_from_prior_medians)
+parameters_satellites[satellite_indices] *= 0.5
+
+ll_satellites = float(
+    np.asarray(fitness._vmap(jnp.array(parameters_satellites[None, :]))).ravel()[0]
+)
+assert abs(ll_satellites - ll_median) > 9.0, (
+    f"imaging/mge_group: likelihood insensitive to the satellite masses "
+    f"(median={ll_median}, halved={ll_satellites})"
+)
+print(
+    f"PASS: satellite-mass floor exceeded (|delta| = {abs(ll_satellites - ll_median):.4f} > 9.0)."
+)
+
 
 """
 __Path A: jit-wrap ``analysis.fit_from``__
@@ -442,6 +476,17 @@ instance = model.instance_from_prior_medians()
 analysis_np = al.AnalysisImaging(dataset=dataset, use_jax=False)
 fit_np = analysis_np.fit_from(instance=instance)
 print("NumPy fit.log_likelihood:", float(fit_np.log_likelihood))
+
+# The solver retains the source basis: it is not a fit of the lens-plane light alone.
+fit_galaxies = fit_np.tracer_linear_light_profiles_to_light_profiles.galaxies
+source_intensity = sum(
+    gaussian.intensity
+    for galaxy in fit_galaxies
+    if galaxy.redshift == 1.0
+    for gaussian in galaxy.bulge.profile_list
+)
+print("Source basis summed intensity:", source_intensity)
+assert source_intensity > 0.0, "imaging/mge_group: the source basis was solved as zero"
 
 analysis_jit = al.AnalysisImaging(dataset=dataset, use_jax=True)
 fit_jit_fn = jax.jit(analysis_jit.fit_from)
