@@ -113,8 +113,9 @@ __Cases__
 
 The split API takes the relation as the `c200` of the halo. A free scatter makes the relation itself a model.
 
-The parameter vectors are the truth and two points near it, in the order of `names`. The pinned values are the
-log likelihoods at them.
+The parameter vectors are three points near the truth of the simulation, in the order of `names`. The first vector
+of `scatter` is the truth itself. `relation` has no scatter, so none of its vectors is. The pinned values are
+the log likelihoods at them.
 """
 
 
