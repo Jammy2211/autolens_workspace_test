@@ -25,6 +25,9 @@ JAX must be enabled, with 64-bit precision.
 ENV: jax
 """
 
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
+
 import numpy as np
 import jax
 import jax.numpy as jnp
@@ -44,47 +47,54 @@ def check_centre():
         [[*centre, 0.12, 0.08, 1.2, slope, 0.003, -0.02] for slope in (1.5, 2.0, 2.5)]
     )
 
-    for method in ("ordinary", "weighted"):
-        for m in (1, 3, 4):
+    def fields(p, xp, m, method):
+        """The (deflection y, deflection x, potential, convergence) of each coordinate."""
+        profile = al.mp.PowerLawMultipoleElliptical(
+            centre=(p[0], p[1]),
+            ell_comps=(p[2], p[3]),
+            einstein_radius=p[4],
+            slope=p[5],
+            multipole_comps=(p[6], p[7]),
+            m=m,
+            method=method,
+        )
+        deflections = profile.deflections_yx_2d_from(grid=grid, xp=xp).array
+        potential = profile.potential_2d_from(grid=grid, xp=xp).array
+        convergence = profile.convergence_2d_from(grid=grid, xp=xp).array
+        return xp.concatenate(
+            (deflections, potential[:, None], convergence[:, None]), axis=1
+        )
 
-            def fields(p, xp):
-                """The (deflection y, deflection x, potential, convergence) of each coordinate."""
-                profile = al.mp.PowerLawMultipoleElliptical(
-                    centre=(p[0], p[1]),
-                    ell_comps=(p[2], p[3]),
-                    einstein_radius=p[4],
-                    slope=p[5],
-                    multipole_comps=(p[6], p[7]),
-                    m=m,
-                    method=method,
-                )
-                deflections = profile.deflections_yx_2d_from(grid=grid, xp=xp).array
-                potential = profile.potential_2d_from(grid=grid, xp=xp).array
-                convergence = profile.convergence_2d_from(grid=grid, xp=xp).array
-                return xp.concatenate(
-                    (deflections, potential[:, None], convergence[:, None]), axis=1
-                )
+    def fields_and_jacobian(p, m, method):
+        fields_jax = partial(fields, xp=jnp, m=m, method=method)
+        return fields_jax(p), jax.jacrev(fields_jax)(p)
 
-            def fields_jax(p):
-                return fields(p, jnp)
+    cases = [(m, method) for method in ("ordinary", "weighted") for m in (1, 3, 4)]
 
-            def fields_and_jacobian(p):
-                return fields_jax(p), jax.jacrev(fields_jax)(p)
-
-            # One compilation gives the values and the reverse-mode gradients of every parameter.
-            actual, jacobian = jax.jit(jax.vmap(fields_and_jacobian))(
-                jnp.asarray(batch)
+    # One compilation gives the values and the reverse-mode gradients of every parameter. The programs
+    # are traced one after the other and compiled at the same time, which is most of the run time.
+    with ThreadPoolExecutor() as pool:
+        programs = [
+            pool.submit(
+                jax.jit(jax.vmap(partial(fields_and_jacobian, m=m, method=method)))
+                .lower(jnp.asarray(batch))
+                .compile
             )
-            actual, jacobian = np.asarray(actual), np.asarray(jacobian)
-            expected = np.array([fields(p, np) for p in batch])
+            for m, method in cases
+        ]
 
-            np.testing.assert_array_equal(expected[:, 0, :3], 0.0)
-            np.testing.assert_array_equal(actual[:, 0, :3], 0.0)
-            np.testing.assert_allclose(actual, expected, rtol=1e-9, atol=1e-12)
+    for (m, method), program in zip(cases, programs):
+        actual, jacobian = program.result()(jnp.asarray(batch))
+        actual, jacobian = np.asarray(actual), np.asarray(jacobian)
+        expected = np.array([fields(p, np, m=m, method=method) for p in batch])
 
-            assert np.all(np.isfinite(jacobian))
-            np.testing.assert_array_equal(jacobian[:, 0, :3], 0.0)
-            assert np.all(np.abs(jacobian[:, 1]).sum(axis=1) > 0.0)
+        np.testing.assert_array_equal(expected[:, 0, :3], 0.0)
+        np.testing.assert_array_equal(actual[:, 0, :3], 0.0)
+        np.testing.assert_allclose(actual, expected, rtol=1e-9, atol=1e-12)
+
+        assert np.all(np.isfinite(jacobian))
+        np.testing.assert_array_equal(jacobian[:, 0, :3], 0.0)
+        assert np.all(np.abs(jacobian[:, 1]).sum(axis=1) > 0.0)
 
 
 def check_position_angle():
@@ -121,9 +131,17 @@ def check_position_angle():
         circles = [[1e-5 * np.sin(a), 1e-5 * np.cos(a), 0.012, 0.02] for a in angles]
         circles.append([0.0, 0.0, 0.012, 0.02])
 
-        for batch, atol in ((pairs[:2], 1e-8), (pairs[2:], 1e-8), (circles, 1e-5)):
-            batch = np.array(batch)
-            values, jacobians = values_and_jacobian_from(jnp.asarray(batch))
+        # One call with every ellipse, so that there is one program per m and not one per batch size.
+        parameters = np.array(pairs + circles)
+        all_values, all_jacobians = values_and_jacobian_from(jnp.asarray(parameters))
+
+        for part, atol in (
+            (slice(0, 2), 1e-8),
+            (slice(2, len(pairs)), 1e-8),
+            (slice(len(pairs), None), 1e-5),
+        ):
+            batch = parameters[part]
+            values, jacobians = all_values[part], all_jacobians[part]
             for value, jacobian in zip(values, jacobians):
                 np.testing.assert_allclose(value, values[0], atol=atol, rtol=0)
                 np.testing.assert_allclose(
@@ -172,14 +190,15 @@ def main():
                 [1.0, 2.2, 1.0, 0.02, 0.01],
             ]
         )
-        actual = jax.jit(jax.vmap(lambda p: field(p, jnp)))(jnp.asarray(batch))
+
+        def field_and_jacobian(p):
+            return field(p, jnp), jax.jacfwd(lambda p: field(p, jnp))(p)
+
+        actual, jacobians = jax.jit(jax.vmap(field_and_jacobian))(jnp.asarray(batch))
         assert isinstance(actual, jax.Array)
         expected = np.array([field(p, np) for p in batch])
         np.testing.assert_allclose(actual, expected, atol=1e-12, rtol=1e-10)
-        jacobians = jax.jit(jax.vmap(jax.jacfwd(lambda p: field(p, jnp))))(
-            jnp.asarray(batch[:4])
-        )
-        for p, jac in zip(batch, jacobians):
+        for p, jac in zip(batch[:4], jacobians[:4]):
             finite = np.empty(jac.shape)
             for i in range(len(p)):
                 step = np.zeros_like(p)
@@ -200,9 +219,14 @@ def main():
             return profile.deflections_yx_2d_from(grid=grid, xp=xp).array
 
         pars = np.array([0.12, 0.08, 2.0, 1.2, 0.003, -0.02])
-        actual = jax.jit(lambda p: deflections_from(p, jnp))(jnp.asarray(pars))
+
+        def deflections_and_jacobian(p):
+            return deflections_from(p, jnp), jax.jacfwd(
+                lambda p: deflections_from(p, jnp)
+            )(p)
+
+        actual, jac = jax.jit(deflections_and_jacobian)(jnp.asarray(pars))
         np.testing.assert_allclose(actual, deflections_from(pars, np), atol=1e-12)
-        jac = jax.jit(jax.jacfwd(lambda p: deflections_from(p, jnp)))(jnp.asarray(pars))
         for i in range(len(pars)):
             step = np.zeros_like(pars)
             step[i] = 1e-5
