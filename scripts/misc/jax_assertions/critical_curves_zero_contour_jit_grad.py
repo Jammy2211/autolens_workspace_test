@@ -79,6 +79,19 @@ The tolerances therefore are:
    critical-curve motion) would be off by O(1), not O(1e-4).
  - eager ``jax.grad`` vs jitted ``jax.grad``: 1e-10.
 
+__Run time__
+
+Nearly all of the time is spent compiling, so no program is compiled twice:
+
+ - The eager calls at the base point share one eigen function and solver.
+   ``ZeroSolver`` is compiled per eigen-function object, so a new one per call
+   compiles the same program again.
+ - One jitted ``jax.value_and_grad`` per caustic gives the finite-difference
+   values and the jitted gradient.
+ - The four jitted programs are traced first and compiled on background
+   threads while the eager legs run. Only XLA runs on those threads: the
+   library loads its config lazily, which is not safe from two threads.
+
 __Env__
 
 Test-harness configuration (PyAutoHands docs/env_profile_redesign.md §10).
@@ -91,6 +104,8 @@ ENV: jax
 import os
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 
 import numpy as np
 import numpy.testing as npt
@@ -143,6 +158,32 @@ def tracer_from(einstein_radius):
     return al.Tracer(galaxies=[lens, al.Galaxy(redshift=1.0)])
 
 
+eager_solvers = {}
+
+
+def eigen_fn_and_solver_from(lens_calc, einstein_radius, kind):
+    """
+    The eigen function of ``kind`` and its ``ZeroSolver``.
+
+    For a concrete ``einstein_radius`` the pair is made once and used again, so
+    that a second eager call does not compile the same program again. A traced
+    one always gets a new pair: the eigen function closes over the tracer.
+    """
+    traced = isinstance(einstein_radius, jax.core.Tracer)
+    key = None if traced else (kind, float(einstein_radius))
+
+    if key in eager_solvers:
+        return eager_solvers[key]
+
+    pair = (
+        lens_calc._make_eigen_fn(kind=kind),
+        ZeroSolver(tol=tol, max_newton=max_newton),
+    )
+    if not traced:
+        eager_solvers[key] = pair
+    return pair
+
+
 def contours_from(einstein_radius, kind):
     """
     Critical curve and caustic of ``kind`` as raw NaN-padded arrays of shape
@@ -157,8 +198,7 @@ def contours_from(einstein_radius, kind):
     """
     lens_calc = al.LensCalc.from_tracer(tracer=tracer_from(einstein_radius))
 
-    f = lens_calc._make_eigen_fn(kind=kind)
-    solver = ZeroSolver(tol=tol, max_newton=max_newton)
+    f, solver = eigen_fn_and_solver_from(lens_calc, einstein_radius, kind)
 
     paths, stop = solver.zero_contour_finder(
         f, settings[kind]["seed"], delta=settings[kind]["delta"], N=N
@@ -198,6 +238,32 @@ def finite_part(curve):
     return curve[np.isfinite(curve).all(axis=1)]
 
 
+def caustic_area(params, kind):
+    _, caustic, _ = contours_from(params[0], kind)
+    return closed_area_from(caustic[0])
+
+
+"""
+__Jitted programs__
+
+Trace the jitted programs here, one after the other, and compile them in the
+background. ``.result()`` waits for a program and raises if it did not compile.
+"""
+x = jnp.array([einstein_radius])
+
+pool = ThreadPoolExecutor()
+
+contours_jit = {}
+value_and_grad_jit = {}
+
+for kind in ("tangential", "radial"):
+    value_and_grad_jit[kind] = pool.submit(
+        jax.jit(jax.value_and_grad(partial(caustic_area, kind=kind))).lower(x).compile
+    )
+    contours_jit[kind] = pool.submit(
+        jax.jit(partial(contours_from, kind=kind)).lower(einstein_radius).compile
+    )
+
 """
 __jax.jit parity__
 
@@ -207,16 +273,12 @@ upstream); what the outer ``jax.jit`` adds is tracing the mass model, the
 eigen function, the solver call and the caustic ray-trace as one program with
 a traced ``einstein_radius``.
 """
-contours_jit = jax.jit(contours_from, static_argnums=(1,))
-
-eager = {}
 max_jit_diff = {}
 
 for kind in ("tangential", "radial"):
     start = time.time()
     cc_eager, ca_eager, stop_eager = contours_from(einstein_radius, kind)
-    cc_jit, ca_jit, stop_jit = contours_jit(einstein_radius, kind)
-    eager[kind] = (cc_eager, ca_eager)
+    cc_jit, ca_jit, stop_jit = contours_jit[kind].result()(einstein_radius)
 
     n_points = int(np.isfinite(np.asarray(cc_eager)[0, :, 0]).sum())
     assert n_points > 20, f"{kind}: only {n_points} contour points traced"
@@ -282,7 +344,7 @@ for kind, (cc_method, ca_method) in public.items():
         tol=tol,
         max_newton=max_newton,
     )
-    cc_jit, ca_jit, _ = contours_jit(einstein_radius, kind)
+    cc_jit, ca_jit, _ = contours_jit[kind].result()(einstein_radius)
 
     for name, method, raw in (
         ("critical curve", cc_method, cc_jit),
@@ -307,25 +369,25 @@ __jax.grad of caustic areas__
 
 For each caustic: ``jax.grad`` of the enclosed area w.r.t. ``einstein_radius``
 — eager and jitted — compared with central finite differences (via
-``util.compare_gradients``, FD on the jitted function after the
-eager-vs-jit consistency guard) and with the exact scale-free reference
+``util.compare_gradients``, FD on the value of the jitted
+``jax.value_and_grad`` after the eager-vs-jit consistency guard) and with the exact scale-free reference
 ``2 * area / einstein_radius`` (see the module docstring for the tolerances).
 """
-x = jnp.array([einstein_radius])
-
 for kind in ("tangential", "radial"):
     start = time.time()
 
-    def caustic_area(params, kind=kind):
-        _, caustic, _ = contours_from(params[0], kind)
-        return closed_area_from(caustic[0])
+    caustic_area_eager = partial(caustic_area, kind=kind)
+    program = value_and_grad_jit[kind].result()
 
-    caustic_area_jit = jax.jit(caustic_area)
+    def caustic_area_jit(params, program=program):
+        return program(params)[0]
 
-    util.assert_eager_jit_consistent(caustic_area, caustic_area_jit, x, rtol=1e-10)
+    util.assert_eager_jit_consistent(
+        caustic_area_eager, caustic_area_jit, x, rtol=1e-10
+    )
 
     comparison = util.compare_gradients(
-        caustic_area,
+        caustic_area_eager,
         x,
         param_names=[f"d({kind} caustic area)/d(einstein_radius)"],
         f_fd=caustic_area_jit,
@@ -333,7 +395,7 @@ for kind in ("tangential", "radial"):
     util.assert_gradients_match(comparison, rtol=3e-3, atol=0.0)
 
     grad_eager = float(comparison["ad"][0])
-    grad_jit = float(jax.jit(jax.grad(caustic_area))(x)[0])
+    grad_jit = float(program(x)[1][0])
     npt.assert_allclose(
         grad_jit,
         grad_eager,
@@ -356,5 +418,7 @@ for kind in ("tangential", "radial"):
         rtol=5e-4,
         err_msg=f"{kind} caustic area: jax.grad disagrees with exact 2 * area / b",
     )
+
+pool.shutdown()
 
 print("All critical_curves_zero_contour_jit_grad tests passed.")

@@ -54,5 +54,4 @@ fit_point_dataset: {}
 fit_ellipse:
   subplot_fit_ellipse: false
   data: false
-  data_no_ellipse: false
   ellipse_residuals: false
